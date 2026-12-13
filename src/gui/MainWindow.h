@@ -3,8 +3,10 @@
 #include "record/Enums.h"
 #include <QMainWindow>
 class QTableWidget;
-class QVBoxLayout;
+class QBoxLayout;
 class QDialog;
+class QLabel;
+class QPushButton;
 class QTimer;
 class QEvent;
 class QLineEdit;
@@ -19,7 +21,7 @@ class MainWindow : public QMainWindow{
 		void Queue();
 		void All();
 		void Reset();
-		void Button(QVBoxLayout* layout, const QString& title, void (MainWindow::*action)());
+		QPushButton* Button(QBoxLayout* layout, const QString& title, void (MainWindow::*action)());
 		string SaveCopy(const QString& path, const QByteArray& password);
 		QTimer* idle = nullptr;
 		bool expired = false;
@@ -37,6 +39,7 @@ class MainWindow : public QMainWindow{
 		void Backup();
 		void Restore();
 		void Require(int allowed = AnyRole);
+		QLabel* journal_title = nullptr;
 		QDialog* journal = nullptr;
 		QTableWidget* table = nullptr;
 		QLineEdit* minimum = nullptr;

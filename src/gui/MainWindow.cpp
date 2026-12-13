@@ -2,7 +2,7 @@
 #include "auth/Auth.h"
 #include "common/Exceptions.h"
 #include "record/RecordUtils.h"
-#include <QGroupBox>
+#include <QFrame>
 #include <QDateTime>
 #include <QHeaderView>
 #include <QMessageBox>
@@ -26,9 +26,36 @@
 #include "structures/History.h"
 
 QString Text(const string& text){
-	return QString::fromStdString(text).replace(QChar(0x00b7), '-').replace(QChar(0x2013), '-').replace(QChar(0x2014), '-').replace(QChar(0x2116), '#');
+	// В старом журнале встречаются типографские разделители.
+	return QString::fromStdString(text).replace(QChar(0x00b7), '-').replace(QChar(0x2013), '-')
+		.replace(QChar(0x2014), '-').replace(QChar(0x2116), '#');
 }
 
+static QLabel* Heading(const QString& title){
+	QLabel* label = new QLabel(title);
+	label->setObjectName("heading");
+	return label;
+}
+
+static void SetupForm(QFormLayout& form, QDialog& dialog){
+	dialog.setMinimumWidth(420);
+	form.setContentsMargins(24, 22, 24, 22);
+	form.setSpacing(14);
+	form.setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+	form.addRow(Heading(dialog.windowTitle()));
+}
+
+static void SetupTable(QTableWidget& table){
+	table.setShowGrid(false);
+	table.setAlternatingRowColors(true);
+	table.verticalHeader()->hide();
+	table.verticalHeader()->setDefaultSectionSize(38);
+	table.horizontalHeader()->setStretchLastSection(true);
+	table.horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+	table.setEditTriggers(QAbstractItemView::NoEditTriggers);
+	table.setSelectionBehavior(QAbstractItemView::SelectRows);
+	table.setSelectionMode(QAbstractItemView::SingleSelection);
+}
 
 bool SignIn(const Database& db, QWidget* parent, string& session_login, int& role){
 	bool setup = !HasUser(db);
@@ -36,6 +63,7 @@ bool SignIn(const Database& db, QWidget* parent, string& session_login, int& rol
 		QDialog dialog(parent);
 		dialog.setWindowTitle(setup ? "Создание учётной записи" : "Вход в систему");
 		QFormLayout form(&dialog);
+		SetupForm(form, dialog);
 		QLineEdit name, password,  repeat;
 		name.setText(Text(session_login));
 		password.setEchoMode(QLineEdit::Password);
@@ -46,7 +74,9 @@ bool SignIn(const Database& db, QWidget* parent, string& session_login, int& rol
 		if (setup){form.addRow("Повтор пароля", &repeat);}
 
 		QPushButton enter(setup ? "Создать" : "Войти"), cancel("Отмена");
-		form.addRow(&enter, &cancel);
+		enter.setObjectName("primary");
+		form.addRow(&enter);
+		form.addRow(&cancel);
 		QObject::connect(&enter, &QPushButton::clicked, &dialog, &QDialog::accept);
 		QObject::connect(&cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
 		if (dialog.exec() != QDialog::Accepted){return false;}
@@ -56,10 +86,11 @@ bool SignIn(const Database& db, QWidget* parent, string& session_login, int& rol
 		try{
 			if (!setup){
 				role = Login(db, session_login, pass);
-				return true;}
+				return true;
+			}
 			if (password.text() != repeat.text()){throw AppError("Пароли не совпадают.");}
 
-			RegisterUser(db,session_login, pass);
+			RegisterUser(db, session_login, pass);
 			setup = false;
 			QMessageBox::information(parent, "Регистрация", "Учётная запись создана. Выполните вход.");
 		}catch (const AppError& error){
@@ -78,41 +109,52 @@ MainWindow::MainWindow(const Database& db, const string& login, int role) : stor
 	connect(idle, &QTimer::timeout, this, &MainWindow::Logout);
 	qApp->installEventFilter(this);
 	idle->start();
-	resize(400, 420);
 	QWidget* panel = new QWidget(this);
 	setCentralWidget(panel);
-	QVBoxLayout* layout = new QVBoxLayout(panel);
-	layout->addWidget(new QLabel("Пользователь: " + Text(login), panel));
-	QGroupBox* actions = new QGroupBox(panel);
-	QVBoxLayout* tools = new QVBoxLayout(actions);
-	layout->addWidget(actions);
+	QHBoxLayout* columns = new QHBoxLayout(panel);
+	columns->setContentsMargins(0, 0, 0, 0);
+	columns->setSpacing(0);
+
+	QFrame* menu = new QFrame(panel);
+	menu->setObjectName("menu");
+	columns->addWidget(menu);
+	QVBoxLayout* tools = new QVBoxLayout(menu);
+	tools->setContentsMargins(22, 26, 22, 18);
+	tools->setSpacing(10);
+	tools->addWidget(Heading(titles[role]));
+	QLabel* user = new QLabel("Пользователь: " + Text(login));
+	user->setObjectName("user");
+	tools->addWidget(user);
+
+	QVBoxLayout* layout = new QVBoxLayout;
+	layout->setContentsMargins(26, 26, 26, 22);
+	layout->setSpacing(12);
+	columns->addLayout(layout, 1);
 	if (role == Admin){
-		actions->setTitle("Учётные записи и безопасность");
-		Button(tools, "Создать пользователя", &MainWindow::Users);
+		Button(tools, "Создать пользователя", &MainWindow::Users)->setObjectName("mainAction");
 		Button(tools, "Роли и блокировка", &MainWindow::BlockUser);
 		Button(tools, "Аудит", &MainWindow::Events);
 		Button(tools, "Проверить целостность", &MainWindow::Verify);
-		QGroupBox* data = new QGroupBox("Управление данными", panel);
-		QVBoxLayout* files = new QVBoxLayout(data);
-		layout->addWidget(data);
-		Button(files, "Журнал и архивирование", &MainWindow::View);
-		Button(files, "Вернуть из архива", &MainWindow::Archive);
-		Button(files, "Экспорт JSON", &MainWindow::Export);
-		Button(files, "Создать копию", &MainWindow::Backup);
-		Button(files, "Восстановить из копии", &MainWindow::Restore);
+		layout->addWidget(Heading("Управление данными"));
+		Button(layout, "Журнал и архивирование", &MainWindow::View);
+		Button(layout, "Вернуть из архива", &MainWindow::Archive);
+		Button(layout, "Экспорт JSON", &MainWindow::Export);
+		Button(layout, "Создать копию", &MainWindow::Backup);
+		Button(layout, "Восстановить из копии", &MainWindow::Restore);
 	}else if (role == Operator){
-		actions->setTitle("Работа с операциями");
-		Button(tools, "Зарегистрировать операцию", &MainWindow::Add);
+		Button(tools, "Зарегистрировать операцию", &MainWindow::Add)->setObjectName("mainAction");
 		Button(tools, "Открыть журнал", &MainWindow::View);
 	}else{
-		actions->setTitle("Анализ риска");
 		suspicious = true;
-		Button(tools, "Очередь проверок", &MainWindow::Queue);
+		Button(tools, "Очередь проверок", &MainWindow::Queue)->setObjectName("mainAction");
 		Button(tools, "Все операции", &MainWindow::All);
 		Button(tools, "Статистика и профиль счёта", &MainWindow::Statistics);
 	}
 	if (role != Admin){
+		layout->addWidget(Heading("Фильтры журнала"));
 		QFormLayout* filters = new QFormLayout;
+		filters->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+		filters->setSpacing(12);
 		minimum = new QLineEdit(panel);
 		maximum = new QLineEdit(panel);
 		minimum->setPlaceholderText("Любая");
@@ -126,6 +168,7 @@ MainWindow::MainWindow(const Database& db, const string& login, int role) : stor
 		type->addItem("Все типы");
 		for (int i = 0; i < 4; ++i){type->addItem(TypeName(i));}
 		account_filter = new QLineEdit(panel);
+		account_filter->setPlaceholderText("Все счета");
 		filters->addRow("Счёт", account_filter);
 		filters->addRow("Сумма от, руб.", minimum);
 		filters->addRow("Сумма до, руб.", maximum);
@@ -135,27 +178,30 @@ MainWindow::MainWindow(const Database& db, const string& login, int role) : stor
 		Button(layout, "Сбросить фильтры", &MainWindow::Reset);
 	}
 	layout->addStretch();
-	Button(layout, "Выйти из аккаунта", &MainWindow::Logout);
+	tools->addStretch();
+	Button(tools, "Выйти из аккаунта", &MainWindow::Logout)->setObjectName("logout");
 	QPushButton* quit = new QPushButton("Закрыть программу", panel);
-	layout->addWidget(quit);
+	tools->addWidget(quit);
 	connect(quit, &QPushButton::clicked, this, &QMainWindow::close);
 	journal = new QDialog(this);
 	journal->setWindowTitle("Журнал операций");
-	journal->resize(900, 520);
+	journal->resize(980, 510);
 	QVBoxLayout* list = new QVBoxLayout(journal);
+	list->setContentsMargins(20, 18, 20, 18);
+	list->setSpacing(12);
+	journal_title = Heading(journal->windowTitle());
+	list->addWidget(journal_title);
 	table = new QTableWidget(0, 7, journal);
 	const char* names[] = {"Сумма, руб.", "Время UTC", "Тип", "Статус проверки", "Баллы риска", "Счёт", "За 10 мин"};
 	for (int i = 0; i < 7; ++i){table->setHorizontalHeaderItem(i, new QTableWidgetItem(names[i]));}
-	table->setEditTriggers(QAbstractItemView::NoEditTriggers);
-	table->setSelectionBehavior(QAbstractItemView::SelectRows);
-	table->setSelectionMode(QAbstractItemView::SingleSelection);
-	table->verticalHeader()->hide();
-	table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+	SetupTable(*table);
 	list->addWidget(table);
-	Button(list, "История изменений и проверок", &MainWindow::HistoryView);
-	if (role == Operator){Button(list, "Исправить операцию", &MainWindow::Edit);}
-	if (role == Admin){Button(list, "Архивировать операцию", &MainWindow::Remove);}
-	if (role == Analyst){Button(list, "Карточка и решение", &MainWindow::Analyze);}
+	QHBoxLayout* buttons = new QHBoxLayout;
+	list->addLayout(buttons);
+	Button(buttons, "История изменений и проверок", &MainWindow::HistoryView);
+	if (role == Operator){Button(buttons, "Исправить операцию", &MainWindow::Edit)->setObjectName("primary");}
+	if (role == Admin){Button(buttons, "Архивировать операцию", &MainWindow::Remove)->setObjectName("primary");}
+	if (role == Analyst){Button(buttons, "Карточка и решение", &MainWindow::Analyze)->setObjectName("primary");}
 	QTimer* check = new QTimer(this);
 	connect(check, &QTimer::timeout, this, [this](){
 		try{Require();}catch (const AppError&){if (!expired){Logout();}}
@@ -163,11 +209,11 @@ MainWindow::MainWindow(const Database& db, const string& login, int role) : stor
 	check->start(30000);
 }
 
-
-void MainWindow::Button(QVBoxLayout* layout, const QString& title, void (MainWindow::*action)()){
+QPushButton* MainWindow::Button(QBoxLayout* layout, const QString& title, void (MainWindow::*action)()){
 	QPushButton* button = new QPushButton(title);
 	layout->addWidget(button);
 	connect(button, &QPushButton::clicked, this, action);
+	return button;
 }
 
 void MainWindow::Queue(){suspicious = true; View();}
@@ -176,7 +222,6 @@ void MainWindow::Reset(){
 	minimum->clear(); maximum->clear(); account_filter->clear();
 	type->setCurrentIndex(0); order->setCurrentIndex(0);
 }
-
 
 class MoneyItem : public QTableWidgetItem{
 	public:
@@ -193,7 +238,6 @@ void MainWindow::AppendRow(const Transaction& txn){
 	money->setData(Qt::UserRole, qulonglong(txn.txn_id));
 	money->setData(Qt::UserRole + 2, qulonglong(txn.version));
 
-
 	table->setItem(row, 0, money);
 	table->setItem(row, 1, new QTableWidgetItem(Text(FormatTime(txn.timestamp))));
 	table->setItem(row, 2, new QTableWidgetItem(TypeName(txn.txn_type)));
@@ -201,7 +245,12 @@ void MainWindow::AppendRow(const Transaction& txn){
 	table->setItem(row, 4, new QTableWidgetItem(QString::number(txn.points)));
 	table->setItem(row, 5, new QTableWidgetItem(QString::number(qulonglong(txn.account_id))));
 	table->setItem(row, 6, new QTableWidgetItem(QString::number(txn.frequency)));
-	if (txn.points >= 100){table->item(row, 4)->setBackground(QColor("#ffdddd"));}
+	money->setTextAlignment(Qt::AlignCenter);
+	for (int col = 1; col < 7; ++col){table->item(row, col)->setTextAlignment(Qt::AlignCenter);}
+	if (txn.points >= 45){
+		table->item(row, 4)->setBackground(QColor(txn.points >= 100 ? "#7a6453" : "#e6e3d8"));
+		if (txn.points >= 100){table->item(row, 4)->setForeground(Qt::white);}
+	}
 }
 
 void MainWindow::View(){
@@ -240,7 +289,7 @@ void MainWindow::View(){
 		table->sortItems(column, ascending ? Qt::AscendingOrder : Qt::DescendingOrder);
 		journal->setWindowTitle(suspicious ? "Очередь проверок" : "Журнал операций");
 		table->resizeColumnsToContents();
-		table->horizontalHeader()->setStretchLastSection(true);
+		journal_title->setText(journal->windowTitle() + " (" + QString::number(table->rowCount()) + ")");
 		journal->show(); journal->raise();
 		if (!table->rowCount()){QMessageBox::information(journal, "Журнал", "Совпадений нет.");}
 	}catch (const AppError& error){store.CloseRead(); QMessageBox::warning(this, "Журнал", Text(error.what()));}
@@ -250,6 +299,7 @@ bool MainWindow::Input(Transaction& txn, bool edit){
 	QDialog dialog(this);
 	dialog.setWindowTitle(edit ? "Изменение операции" : "Новая операция");
 	QFormLayout layout(&dialog);
+	SetupForm(layout, dialog);
 	QLineEdit account, amount;
 	QComboBox kind;
 	for (int i=0; i<4; ++i){kind.addItem(TypeName(i));}
@@ -263,7 +313,11 @@ bool MainWindow::Input(Transaction& txn, bool edit){
 	}
 
 	QPushButton save("Сохранить"), cancel("Отмена");
-	layout.addRow(&save, &cancel);
+	save.setObjectName("primary");
+	QHBoxLayout* buttons = new QHBoxLayout;
+	buttons->addWidget(&save);
+	buttons->addWidget(&cancel);
+	layout.addRow(buttons);
 	connect(&save, &QPushButton::clicked, &dialog, &QDialog::accept);
 	connect(&cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
 	while (dialog.exec() == QDialog::Accepted){
@@ -341,6 +395,7 @@ void MainWindow::Analyze(){
 		dialog.resize(560, 420);
 		dialog.setWindowTitle("Рассмотрение операции");
 		QFormLayout layout(&dialog);
+		SetupForm(layout, dialog);
 		layout.addRow("Счёт", new QLabel(Text(to_string(txn.account_id))));
 		layout.addRow("Сумма", new QLabel(Text(FormatMoney(txn.amount)) + " руб."));
 		layout.addRow("Время UTC", new QLabel(Text(FormatTime(txn.timestamp))));
@@ -356,15 +411,22 @@ void MainWindow::Analyze(){
 		layout.addRow("Баллы", new QLabel(QString::number(txn.points)));
 		if (txn.legacy){layout.addRow(new QLabel("Оценка по прежним двум правилам"));}
 		if (txn.revision > 1){layout.addRow(new QLabel("Повторная проверка после исправления"));}
-		if (txn.points >= 100){layout.addRow(new QLabel("Высокий риск"));}
+		if (txn.points >= 100){
+			QLabel* high = new QLabel("Высокий риск");
+			high->setObjectName("high");
+			layout.addRow(high);
+		}
 		if (!txn.NeedsReview()){dialog.exec(); return;}
 
 		QComboBox decision;
 		decision.addItems({"На рассмотрении", "Дополнительная проверка", "Подозрение снято", "Подозрение подтверждено"});
 		QTextEdit comment;
+		comment.setFixedHeight(86);
+		comment.setPlaceholderText("Укажите основание решения");
 		layout.addRow("Решение", &decision);
 		layout.addRow("Обоснование", &comment);
 		QPushButton save("Сохранить");
+		save.setObjectName("primary");
 		layout.addRow(&save);
 		connect(&save, &QPushButton::clicked, &dialog, &QDialog::accept);
 		if (dialog.exec() != QDialog::Accepted){return;}
@@ -415,12 +477,14 @@ void MainWindow::Users(){
 		QDialog dialog(this);
 		dialog.setWindowTitle("Новая учётная запись");
 		QFormLayout layout(&dialog);
+		SetupForm(layout, dialog);
 		QLineEdit name, password;
 		password.setEchoMode(QLineEdit::Password);
 		QComboBox roles;
 		roles.addItem("Администратор"); roles.addItem("Оператор"); roles.addItem("Аналитик");
 		layout.addRow("Логин", &name); layout.addRow("Пароль", &password); layout.addRow("Роль", &roles);
-		QPushButton save("Создать"); layout.addRow(&save);
+		QPushButton save("Создать"); save.setObjectName("primary");
+		layout.addRow(&save);
 		connect(&save, &QPushButton::clicked, &dialog, &QDialog::accept);
 		if (dialog.exec() != QDialog::Accepted){return;}
 		Require(Admin);
@@ -433,10 +497,11 @@ void MainWindow::Events(){
 		Require(Admin);
 		QDialog dialog(this); dialog.setWindowTitle("Журнал безопасности"); dialog.resize(750, 450);
 		QVBoxLayout layout(&dialog);
+		layout.setContentsMargins(18, 18, 18, 18);
+		layout.addWidget(Heading(dialog.windowTitle()));
 		QTableWidget events(0, 3); layout.addWidget(&events);
 		events.setHorizontalHeaderLabels({"Время", "Логин", "Событие"});
-		events.setEditTriggers(QAbstractItemView::NoEditTriggers);
-		events.horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+		SetupTable(events);
 		PGresult* result = store.db.Execute("auth/events.sql");
 		for (int i = 0; i < PQntuples(result); ++i){
 			events.insertRow(i);
@@ -538,8 +603,10 @@ void MainWindow::HistoryView(){
 		PGresult* r = store.db.Execute("transactions/history.sql", 1, values);
 		QDialog dialog(journal);
 		dialog.resize(850, 450);
-		dialog.setWindowTitle("История операции #" + Text(id));
+		dialog.setWindowTitle("История операции");
 		QVBoxLayout layout(&dialog);
+		layout.setContentsMargins(18, 18, 18, 18);
+		layout.addWidget(Heading(dialog.windowTitle()));
 		QTextEdit text;
 		text.setReadOnly(true);
 		layout.addWidget(&text);
@@ -578,8 +645,6 @@ void MainWindow::BlockUser(){
 		PQclear(store.db.Execute("auth/block.sql", 2, values));
 	}catch (const AppError& e){QMessageBox::warning(this, "Пользователи", Text(e.what()));}
 }
-
-
 
 void MainWindow::Archive(){
 	try{
