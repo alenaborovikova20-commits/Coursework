@@ -1,0 +1,36 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: antifraud
+      POSTGRES_USER: antifraud
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./sql:/opt/af:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U antifraud -d antifraud"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    env_file: .client.env
+    environment:
+      PGHOST: db
+      PGPORT: 5432
+      PGDATABASE: antifraud
+      PGUSER: af_client
+      DISPLAY: ${DISPLAY:-:0}
+      XAUTHORITY: /tmp/xauthority
+      QT_X11_NO_MITSHM: "1"
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:ro
+      - ./exports:/exports
+      - ${HOST_XAUTHORITY:?Set HOST_XAUTHORITY in .env}:/tmp/xauthority:ro
+volumes:
+  pgdata:

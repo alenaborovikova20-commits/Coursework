@@ -1,0 +1,9 @@
+build/
+.env
+.git/
+.qtcreator/
+
+.client.env
+exports/
+*.afb
+*.gpg
