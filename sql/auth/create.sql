@@ -1,1 +1,1 @@
-SELECT api.add_user($1,$2,$3,$4);
+SELECT api.add_user($1, $2, $3, $4);

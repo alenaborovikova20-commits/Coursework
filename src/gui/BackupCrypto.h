@@ -24,7 +24,9 @@ inline QByteArray BackupCrypto(const QByteArray& data, const QByteArray& passwor
 			throw AppError("Ошибка генератора случайных чисел.");
 		}
 	}else{
-		if (data.size() < header || !data.startsWith("AF02")){throw AppError("Неверный формат копии.");}
+		if (data.size() < header || !data.startsWith("AF02")){
+			throw AppError("Неверный формат копии.");
+		}
 		salt = data.mid(4, 16);
 		nonce = data.mid(20, 12);
 		tag = data.mid(32, 16);
@@ -44,25 +46,38 @@ inline QByteArray BackupCrypto(const QByteArray& data, const QByteArray& passwor
 	int size = 0, tail = 0;
 	unsigned char* out = (unsigned char*)output.data();
 
-	if (ok && !encrypt){ok = EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_TAG, 16, tag.data()) == 1;}
-	if (ok){ok = EVP_CipherUpdate(ctx, out, &size, (unsigned char*)input.data(), input.size()) == 1;}
-	if (ok){ok = EVP_CipherFinal_ex(ctx, out + size, &tail) == 1;}
-	if (ok && encrypt){ok = EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_GET_TAG, 16, tag.data()) == 1;}
+	if (ok && !encrypt){
+		ok = EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_TAG, 16, tag.data()) == 1;
+	}
+	if (ok){
+		ok = EVP_CipherUpdate(ctx, out, &size, (unsigned char*)input.data(), input.size()) == 1;
+	}
+	if (ok){
+		ok = EVP_CipherFinal_ex(ctx, out + size, &tail) == 1;
+	}
+	if (ok && encrypt){
+		ok = EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_GET_TAG, 16, tag.data()) == 1;
+	}
 	EVP_CIPHER_CTX_free(ctx);
 
-	if (!ok){throw AppError("Неверный пароль или нарушена целостность копии.");}
+	if (!ok){
+		throw AppError("Неверный пароль или нарушена целостность копии.");
+	}
 	output.resize(size + tail);
-	if (encrypt){return QByteArray("AF02") + salt + nonce + tag + output;}
+	if (encrypt){
+		return QByteArray("AF02") + salt + nonce + tag + output;
+	}
 	return output;
 }
 
-// Зашифрованные данные AF02 сохраняются в JSON в кодировке Base64.
 inline QByteArray EncryptedJsonCopy(const QByteArray& data, const QByteArray& password){
 	QJsonObject doc;
 	doc.insert("format", "antifraud-encrypted-1");
 	doc.insert("payload", QString::fromLatin1(BackupCrypto(data, password, true).toBase64()));
 	QByteArray result = QJsonDocument(doc).toJson(QJsonDocument::Compact);
-	if (result.size() > copy_limit){throw AppError("Размер копии превышает 100 МиБ.");}
+	if (result.size() > copy_limit){
+		throw AppError("Размер копии превышает 100 МиБ.");
+	}
 	return result;
 }
 
@@ -71,6 +86,8 @@ inline QByteArray DecryptJsonCopy(const QJsonObject& doc, const QByteArray& pass
 		throw AppError("Неверный формат зашифрованной копии.");
 	}
 	QByteArray data = QByteArray::fromBase64(doc.value("payload").toString().toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
-	if (data.isEmpty()){throw AppError("Файл копии повреждён.");}
+	if (data.isEmpty()){
+		throw AppError("Файл копии повреждён.");
+	}
 	return BackupCrypto(data, password, false);
 }

@@ -10,7 +10,6 @@ class AppError : public runtime_error{
 		using runtime_error::runtime_error;
 };
 
-
 class InvalidInput : public AppError{
 	public:
 		InvalidInput(const string& field, const string& reason) : AppError("Поле '" + field + "'. " + reason){}

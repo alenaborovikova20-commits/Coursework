@@ -1,1 +1,1 @@
-SELECT api.review($1,$2,$3,$4);
+SELECT api.review($1, $2, $3, $4);

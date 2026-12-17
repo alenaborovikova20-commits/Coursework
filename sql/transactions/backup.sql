@@ -1,1 +1,1 @@
-SELECT p::text,p->>'mac' FROM api.backup() AS p;
+SELECT p::text, p->>'mac' FROM api.backup() AS p;

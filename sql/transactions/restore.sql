@@ -1,1 +1,1 @@
-SELECT api.restore($1,$2);
+SELECT api.restore($1, $2);

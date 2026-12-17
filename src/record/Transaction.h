@@ -12,7 +12,6 @@ struct Transaction{
 	uint64_t version;
 	int points;
 	int rules[5];
-	bool legacy;
 	int frequency;
 	std::string state;
 

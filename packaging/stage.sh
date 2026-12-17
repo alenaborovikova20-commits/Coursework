@@ -19,7 +19,6 @@ install -m 755 "$binary" "$stage/opt/antifraud/runtime/antifraud_system"
 ln -s /opt/antifraud/Antifraud "$stage/usr/bin/antifraud"
 find "$stage" -type d -exec chmod 755 {} +
 chmod 755 "$stage/opt/antifraud/Antifraud"
-# Не разрешаем случайно включить исходники или тесты.
 if find "$stage" \( -name '*.cpp' -o -name '*.h' -o -name '*.hpp' -o -name '*.sql' -o -name source -o -name tests -o -name CMakeLists.txt -o -name Makefile \) -print -quit | grep -q .; then
 	echo 'В установочный пакет попали исходники.' >&2
 	exit 1

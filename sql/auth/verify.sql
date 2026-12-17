@@ -1,1 +1,1 @@
-SELECT api.signin($1,$2);
+SELECT api.signin($1, $2);

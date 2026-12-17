@@ -36,7 +36,9 @@ void RegisterUser(const Database& db, const string& login, const string& passwor
 	}
 	unsigned char salt[16]{};
 	unsigned char hash[32]{};
-	if (RAND_bytes(salt, sizeof(salt)) != 1){throw AppError("Не удалось получить случайную соль.");}
+	if (RAND_bytes(salt, sizeof(salt)) != 1){
+		throw AppError("Не удалось получить случайную соль.");
+	}
 	HashPassword(password, salt, hash);
 
 	string salt_text = Hex(salt, 16);
@@ -49,12 +51,16 @@ void RegisterUser(const Database& db, const string& login, const string& passwor
 }
 
 int Login(const Database& db, const string& login, const string& password){
-	if (!IsCode(login, 23) || login.size() < 3 || password.size() > 128){throw AuthError();}
+	if (!IsCode(login, 23) || login.size() < 3 || password.size() > 128){
+		throw AuthError();
+	}
 	const char* name[] = {login.c_str()};
 	PGresult* result = db.Execute("auth/login.sql", 1, name);
 	QByteArray challenge = QByteArray::fromHex(PQgetvalue(result, 0, 0));
 	PQclear(result);
-	if (challenge.size() != 48){throw AuthError();}
+	if (challenge.size() != 48){
+		throw AuthError();
+	}
 
 	const unsigned char* salt = (const unsigned char*)challenge.constData();
 	const unsigned char* nonce = salt + 16;
@@ -64,7 +70,9 @@ int Login(const Database& db, const string& login, const string& password){
 	bool ok = HMAC(EVP_sha256(), hash, 32, nonce, 32, answer, nullptr) != nullptr;
 	OPENSSL_cleanse(hash, 32);
 
-	if (!ok){throw AuthError();}
+	if (!ok){
+		throw AuthError();
+	}
 	string proof = Hex(answer, 32);
 	OPENSSL_cleanse(answer, 32);
 	const char* values[] = {login.c_str(), proof.c_str()};
@@ -73,6 +81,8 @@ int Login(const Database& db, const string& login, const string& password){
 	OPENSSL_cleanse(proof.data(), proof.size());
 	int role = PQgetisnull(result, 0, 0) ? -1 : atoi(PQgetvalue(result, 0, 0));
 	PQclear(result);
-	if (role < 0 || role > 2){throw AuthError();}
+	if (role < 0 || role > 2){
+		throw AuthError();
+	}
 	return role;
 }

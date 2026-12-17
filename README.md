@@ -264,7 +264,6 @@ make package-rpm
 make package-arch
 ```
 
-
 ## Автор
 
 Боровикова Алёна Сергеевна  

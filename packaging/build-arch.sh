@@ -12,12 +12,11 @@ cp packaging/arch/PKGBUILD "$work/"
 if command -v makepkg >/dev/null; then
 	(cd "$work"; makepkg --nodeps)
 else
-	# Формат локального пакета Pacman: метаданные и дерево файлов в tar.zst.
 	cd "$work/payload"
 	cat > .PKGINFO <<INFO
 pkgname = antifraud-coursework
 pkgbase = antifraud-coursework
-pkgver = 1.3.9-1
+pkgver = 1.3.9-2
 pkgdesc = Financial transaction journal with Docker Compose
 builddate = $(date +%s)
 packager = Antifraud Coursework
@@ -50,6 +49,6 @@ INFO
 			fi
 		done
 	} | gzip -n > .MTREE
-	tar --owner=0 --group=0 -cf - .PKGINFO .MTREE opt usr | zstd -q -19 -o "$work/antifraud-coursework-1.3.9-1-x86_64.pkg.tar.zst"
+	tar --owner=0 --group=0 -cf - .PKGINFO .MTREE opt usr | zstd -q -19 -o "$work/antifraud-coursework-1.3.9-2-x86_64.pkg.tar.zst"
 fi
-cp "$work/antifraud-coursework-1.3.9-1-x86_64.pkg.tar.zst" "$root/"
+cp "$work/antifraud-coursework-1.3.9-2-x86_64.pkg.tar.zst" "$root/"

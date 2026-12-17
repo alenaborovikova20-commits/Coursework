@@ -6,7 +6,9 @@ int History::Count(uint64_t account, int64_t timestamp){
 	int count = 0;
 	HistoryNode* node = (HistoryNode*)table.GetLink(to_string(account));
 	while (node != nullptr){
-		if (node->timestamp >= timestamp - 600 && node->timestamp <= timestamp){++count;}
+		if (node->timestamp >= timestamp - 600 && node->timestamp <= timestamp){
+			++count;
+		}
 		node = node->next;
 	}
 	return count;

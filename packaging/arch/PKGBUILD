@@ -1,6 +1,6 @@
 pkgname=antifraud-coursework
 pkgver=1.3.9
-pkgrel=1
+pkgrel=2
 pkgdesc='Financial transaction journal with Docker Compose'
 arch=('x86_64')
 depends=('docker' 'docker-compose>=2.20' 'bash' 'coreutils' 'util-linux' 'openssl' 'gnupg' 'zenity' 'xorg-xauth' 'sed')

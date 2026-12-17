@@ -11,16 +11,14 @@ trap 'docker rm "$cid" >/dev/null; rm -f "$tmp"' EXIT
 docker cp "$cid:/app/antifraud-release" "$tmp"
 chmod 755 "$tmp"
 
-# Проверяем готовый образ и доступность всех динамических библиотек клиента.
 runtime=$(mktemp -d)
 trap 'docker rm "$cid" >/dev/null; rm -f "$tmp"; rm -rf "$runtime"' EXIT
 cp packaging/runtime/Dockerfile "$runtime/"
 cp "$tmp" "$runtime/antifraud_system"
-docker build --platform linux/amd64 -t antifraud-client:1.3.9-1 "$runtime"
+docker build --platform linux/amd64 -t antifraud-client:1.3.9-2 "$runtime"
 docker run --rm --network none --read-only --cap-drop ALL \
-    --security-opt no-new-privileges:true antifraud-client:1.3.9-1 \
+    --security-opt no-new-privileges:true antifraud-client:1.3.9-2 \
     /app/antifraud_system --schema > "$runtime/schema.actual"
-# Сверяем поток SQL с исходным install.sql после разворачивания include.
 while IFS= read -r line || [[ -n $line ]]; do
     case "$line" in
         '\ir '*) cat "sql/${line#'\ir '}"; printf '\n';;

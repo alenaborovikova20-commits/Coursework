@@ -18,12 +18,18 @@
 #include <QJsonObject>
 
 void Check(bool ok){
-	if (!ok){throw AppError("Проверка не пройдена");}
+	if (!ok){
+		throw AppError("Проверка не пройдена");
+	}
 }
 
 template<class Action>
 void Denied(Action action){
-	try{action();}catch (const AppError&){return;}
+	try{
+		action();
+	}catch (const AppError&){
+		return;
+	}
 	throw AppError("Ожидался отказ");
 }
 
@@ -51,7 +57,9 @@ bool Blocked(Database& db){
 	PGresult* result = db.Execute("auth/list.sql");
 	string state;
 	for (int i = 0; i < PQntuples(result); ++i){
-		if (string(PQgetvalue(result, i, 0)) == "operator"){state = PQgetvalue(result, i, 2);}
+		if (string(PQgetvalue(result, i, 0)) == "operator"){
+			state = PQgetvalue(result, i, 2);
+		}
 	}
 	PQclear(result);
 	Check(state == "да" || state == "нет");
@@ -66,7 +74,9 @@ void ChangeBlock(Database& db, int cancel_step){
 	QTimer timer;
 	QObject::connect(&timer, &QTimer::timeout, &window, [&](){
 		QWidget* widget = QApplication::activeModalWidget();
-		if (!widget){return;}
+		if (!widget){
+			return;
+		}
 		++step;
 		QInputDialog* input = qobject_cast<QInputDialog*>(widget);
 		QMessageBox* box = qobject_cast<QMessageBox*>(widget);
@@ -74,14 +84,26 @@ void ChangeBlock(Database& db, int cancel_step){
 			if (step == 1){
 				QStringList items = input->comboBoxItems().filter("operator |");
 				valid = items.size() == 1;
-				if (valid){input->setTextValue(items.first());}
+				if (valid){
+					input->setTextValue(items.first());
+				}
 			}
-			if (!valid || step == cancel_step){input->reject();}
-			else{input->accept();}
+			if (!valid || step == cancel_step){
+				input->reject();
+			}
+			else{
+				input->accept();
+			}
 		}else if (box && step == 3 && box->text().contains("operator") && box->button(QMessageBox::Yes)){
-			if (cancel_step == 3){box->button(QMessageBox::Cancel)->click();}
-			else if (cancel_step == 4){box->close();}
-			else{box->button(QMessageBox::Yes)->click();}
+			if (cancel_step == 3){
+				box->button(QMessageBox::Cancel)->click();
+			}
+			else if (cancel_step == 4){
+				box->close();
+			}
+			else{
+				box->button(QMessageBox::Yes)->click();
+			}
 		}else{
 			valid = false;
 			widget->close();
@@ -103,17 +125,25 @@ int main(int argc, char** argv){
 	QApplication app(argc, argv);
 	try{
 		Database admin, op, analyst, other;
-		if (HasUser(admin)){throw AppError("Нужна отдельная пустая база");}
+		if (HasUser(admin)){
+			throw AppError("Нужна отдельная пустая база");
+		}
 		string pass = "test.password.16";
 		RegisterUser(admin, "root1", pass);
 		string login;
 		int role = AnyRole;
 		QTimer::singleShot(0, [&pass](){
 			QDialog* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-			if (!dialog){return;}
+			if (!dialog){
+				return;
+			}
 			for (QLineEdit* field : dialog->findChildren<QLineEdit*>()){
-				if (field->echoMode() == QLineEdit::Password){field->setText(QString::fromStdString(pass));}
-				else{field->setText("root1");}
+				if (field->echoMode() == QLineEdit::Password){
+					field->setText(QString::fromStdString(pass));
+				}
+				else{
+					field->setText("root1");
+				}
 			}
 			dialog->accept();
 		});
@@ -121,19 +151,34 @@ int main(int argc, char** argv){
 		RegisterUser(admin, "operator", pass, 1);
 		RegisterUser(admin, "analyst", pass, 2);
 		RegisterUser(admin, "locked", pass, 1);
-		Denied([&](){Query(other, "transactions/select");});
-		for (int i = 0; i < 5; ++i){Denied([&](){Login(other, "locked", "bad");});}
-		Denied([&](){Login(other, "locked", pass);});
+		Denied([&](){
+			Query(other, "transactions/select");
+		});
+		for (int i = 0; i < 5; ++i){
+			Denied([&](){
+				Login(other, "locked", "bad");
+			});
+		}
+		Denied([&](){
+			Login(other, "locked", pass);
+		});
 		Check(Login(op, "operator", pass) == 1 && Login(analyst, "analyst", pass) == 2);
-		Denied([&](){Query(op, "auth/events");});
-		Denied([&](){Query(op, "transactions/backup");});
-		Denied([&](){RegisterUser(op, "another", pass, 0);});
+		Denied([&](){
+			Query(op, "auth/events");
+		});
+		Denied([&](){
+			Query(op, "transactions/backup");
+		});
+		Denied([&](){
+			RegisterUser(op, "another", pass, 0);
+		});
 		cout << "Вход, блокировка и разграничение прав - OK" << endl;
 
 		TransactionStore store(op);
 		Transaction t = MakeTransaction("77", "12,34", 1);
 		Check(t.amount == 1234);
-		store.Add(t); store.Add(t);
+		store.Add(t);
+		store.Add(t);
 		store.Add(MakeTransaction("77", "100000", 2));
 		store.OpenRead();
 		Check(store.ReadNext(t) && t.points == 0 && store.ReadNext(t) && store.ReadNext(t) && t.points == 105);
@@ -144,15 +189,21 @@ int main(int argc, char** argv){
 		Screen(op, "operator", 1, "Открыть журнал", 3);
 		Screen(analyst, "analyst", 2, "Очередь проверок", 1);
 		Check(Query(analyst, "transactions/stats", {"77"}) == "3");
-		Denied([&](){Query(op, "transactions/review_add", {id,"Подозрение снято","test","1"});});
+		Denied([&](){
+			Query(op, "transactions/review_add", {id,"Подозрение снято","test","1"});
+		});
 		TransactionStore audit(analyst);
 		Check(t.NeedsReview());
 		audit.Review(t, "На рассмотрении", "сверка");
-		Denied([&](){Query(analyst, "transactions/review_add", {id,"Подозрение снято","test","1"});});
+		Denied([&](){
+			Query(analyst, "transactions/review_add", {id,"Подозрение снято","test","1"});
+		});
 		Transaction current = audit.Find(t.txn_id);
 		Check(current.NeedsReview() && current.version == 2);
 		audit.Review(current, "Подозрение снято", "проверено");
-		Denied([&](){store.Edit(t, "старая версия");});
+		Denied([&](){
+			store.Edit(t, "старая версия");
+		});
 		t = store.Find(t.txn_id);
 		Check(!t.NeedsReview() && t.version == 3);
 		t.amount = 123;
@@ -184,7 +235,9 @@ int main(int argc, char** argv){
 		PQclear(events);
 		cout << "Три окна, риск, решения, версии и история - OK" << endl;
 
-		for (int i = 0; i < 5; ++i){store.Add(MakeTransaction("88", "2000", 0));}
+		for (int i = 0; i < 5; ++i){
+			store.Add(MakeTransaction("88", "2000", 0));
+		}
 		store.Add(MakeTransaction("88", "10000", 0));
 		store.Add(MakeTransaction("99", "300000", 1));
 		store.OpenRead();
@@ -214,22 +267,32 @@ int main(int argc, char** argv){
 		QByteArray encrypted = BackupCrypto(data, password, true);
 		Check(BackupCrypto(encrypted, password, false) == data);
 		encrypted[49] = encrypted.at(49) ^ 1;
-		Denied([&](){BackupCrypto(encrypted, password, false);});
+		Denied([&](){
+			BackupCrypto(encrypted, password, false);
+		});
 		QByteArray json_copy = EncryptedJsonCopy(data, password);
 		QJsonObject copy_doc = QJsonDocument::fromJson(json_copy).object();
 		Check(copy_doc.value("format").toString() == "antifraud-encrypted-1");
 		Check(copy_doc.size() == 2 && !json_copy.contains("operations"));
 		Check(DecryptJsonCopy(copy_doc, password) == data);
 		Check(EncryptedJsonCopy(data, password) != json_copy);
-		Denied([&](){DecryptJsonCopy(copy_doc, QByteArray("wrong.password.16"));});
-		Denied([&](){EncryptedJsonCopy(data, QByteArray("short"));});
+		Denied([&](){
+			DecryptJsonCopy(copy_doc, QByteArray("wrong.password.16"));
+		});
+		Denied([&](){
+			EncryptedJsonCopy(data, QByteArray("short"));
+		});
 		QJsonObject damaged = copy_doc;
 		QByteArray payload = QByteArray::fromBase64(damaged.value("payload").toString().toLatin1());
 		payload[49] = payload.at(49) ^ 1;
 		damaged.insert("payload", QString::fromLatin1(payload.toBase64()));
-		Denied([&](){DecryptJsonCopy(damaged, password);});
+		Denied([&](){
+			DecryptJsonCopy(damaged, password);
+		});
 		damaged.insert("payload", "%%%");
-		Denied([&](){DecryptJsonCopy(damaged, password);});
+		Denied([&](){
+			DecryptJsonCopy(damaged, password);
+		});
 		data = DecryptJsonCopy(copy_doc, password);
 		cout << "Зашифрованная JSON-копия: пароль, целостность и расшифрование - OK" << endl;
 		Query(admin, "transactions/delete", {id,"4"});
@@ -239,19 +302,29 @@ int main(int argc, char** argv){
 		PQclear(r);
 		QByteArray archive_copy = EncryptedJsonCopy(archived, password);
 		Check(archived.contains("history") && archived.contains("reviews"));
-		Denied([&](){DecryptJsonCopy(QJsonDocument::fromJson(archived).object(), password);});
-		Denied([&](){DecryptJsonCopy(QJsonDocument::fromJson(QByteArray::fromStdString(data_json)).object(), password);});
-		Denied([&](){Query(admin, "transactions/restore", {data.constData(),mac.c_str()});});
+		Denied([&](){
+			DecryptJsonCopy(QJsonDocument::fromJson(archived).object(), password);
+		});
+		Denied([&](){
+			DecryptJsonCopy(QJsonDocument::fromJson(QByteArray::fromStdString(data_json)).object(), password);
+		});
+		Denied([&](){
+			Query(admin, "transactions/restore", {data.constData(),mac.c_str()});
+		});
 		Query(admin, "transactions/unarchive", {id,"5"});
 		for (int state = 0; state < 2; ++state){
 			for (int step = 1; step <= 4; ++step){
 				ChangeBlock(admin, step);
 				Check(Blocked(admin) == bool(state));
-				if (!state){Check(Query(op, "auth/active") == "1");}
+				if (!state){
+					Check(Query(op, "auth/active") == "1");
+				}
 			}
 			ChangeBlock(admin, 0);
 			Check(Blocked(admin) != bool(state));
-			Denied([&](){Query(admin, "auth/block", {"operator",state ? "-2" : "-1"});});
+			Denied([&](){
+				Query(admin, "auth/block", {"operator",state ? "-2" : "-1"});
+			});
 			Check(Blocked(admin) != bool(state));
 		}
 		cout << "Блокировка, разблокировка и отмена - OK" << endl;
@@ -259,7 +332,9 @@ int main(int argc, char** argv){
 		r = admin.Execute("transactions/backup.sql");
 		mac = PQgetvalue(r,0,1);
 		PQclear(r);
-		Denied([&](){Query(admin, "transactions/restore", {"{}",mac.c_str()});});
+		Denied([&](){
+			Query(admin, "transactions/restore", {"{}",mac.c_str()});
+		});
 		Query(admin, "transactions/restore", {data.constData(),mac.c_str()});
 		Check(Query(analyst, "auth/active") == "-1");
 		Check(Login(admin, "root1", pass) == 0 && Query(admin, "auth/check") == "0");
@@ -271,8 +346,12 @@ int main(int argc, char** argv){
 		QJsonObject broken = QJsonDocument::fromJson(restored).object();
 		broken.insert("mac", "invalid");
 		QByteArray broken_data = QJsonDocument(broken).toJson(QJsonDocument::Compact);
-		Denied([&](){Query(admin, "transactions/restore", {broken_data.constData(),mac.c_str()});});
-		Denied([&](){Query(admin, "transactions/restore", {"[]",mac.c_str()});});
+		Denied([&](){
+			Query(admin, "transactions/restore", {broken_data.constData(),mac.c_str()});
+		});
+		Denied([&](){
+			Query(admin, "transactions/restore", {"[]",mac.c_str()});
+		});
 		Query(admin, "transactions/restore", {restored.constData(),mac.c_str()});
 		Check(Login(admin, "root1", pass) == 0 && Query(admin, "auth/check") == "0");
 		Check(Query(admin, "transactions/backup") == archived.toStdString());
@@ -280,5 +359,8 @@ int main(int argc, char** argv){
 		Query(admin, "auth/logout");
 		Check(Query(admin, "auth/active") == "-1");
 		cout << "Архив, HMAC, AES-GCM, восстановление и выход - OK" << endl;
-	}catch (const exception& e){cerr << e.what() << endl; return 1;}
+	}catch (const exception& e){
+		cerr << e.what() << endl;
+		return 1;
+	}
 }

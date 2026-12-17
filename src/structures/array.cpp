@@ -22,5 +22,6 @@ void Array::Swap(Array& other) {
 	std::swap(size, other.size);
 }
 
-Array::~Array() { Clear(); }
-
+Array::~Array() {
+	Clear();
+}

@@ -5,7 +5,6 @@ sql=$1
 out=$2
 mkdir -p "$out"
 
-# В клиенте только прикладные запросы. Схема разворачивается отдельно.
 {
 	printf '#pragma once\nstruct SqlQuery { const char* path; const char* text;};\nstatic const SqlQuery queries[] = {\n'
 	for file in "$sql"/auth/*.sql "$sql"/transactions/*.sql; do
@@ -22,7 +21,7 @@ mkdir -p "$out"
 		case "$line" in
 			'\ir '*)
 				file=${line#'\ir '}
-				[[ $file == init.sql || $file == upgrade.sql || $file == access.sql || $file == operations.sql || $file == copies.sql ]]
+				[[ $file == init.sql || $file == access.sql || $file == operations.sql || $file == copies.sql ]]
 				cat "$sql/$file"
 				printf '\n'
 				;;

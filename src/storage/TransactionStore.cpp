@@ -4,7 +4,9 @@
 #include <limits>
 
 TransactionStore::TransactionStore(const Database& db) : db(db){}
-TransactionStore::~TransactionStore(){CloseRead();}
+TransactionStore::~TransactionStore(){
+	CloseRead();
+}
 
 void TransactionStore::OpenRead(){
 	CloseRead();
@@ -12,8 +14,12 @@ void TransactionStore::OpenRead(){
 }
 
 bool TransactionStore::ReadNext(Transaction& txn){
-	if (read_query == nullptr){throw AppError("Запрос чтения не открыт.");}
-	if (row >= PQntuples(read_query)){return false;}
+	if (read_query == nullptr){
+		throw AppError("Запрос чтения не открыт.");
+	}
+	if (row >= PQntuples(read_query)){
+		return false;
+	}
 	txn = Transaction{};
 	txn.txn_id = ParseId("ID операции", PQgetvalue(read_query, row, 0));
 	txn.account_id = ParseId("ID счёта", PQgetvalue(read_query, row, 1));
@@ -24,21 +30,21 @@ bool TransactionStore::ReadNext(Transaction& txn){
 	txn.version = ParseId("Версия", PQgetvalue(read_query, row, 6));
 	txn.points = stoi(PQgetvalue(read_query, row, 7));
 	txn.state = PQgetvalue(read_query, row, 8);
-	txn.legacy = PQgetisnull(read_query, row, 9);
-	if (txn.legacy){
-		txn.rules[0] = txn.amount >= 10000000 ? 60 : 0;
-		txn.rules[1] = txn.points - txn.rules[0];
-	}else{
-		for (int i = 0; i < 5; ++i){
-			txn.rules[i] = ParseUnsigned("Баллы", PQgetvalue(read_query, row, 9+i), 100);
+	for (int i = 0; i < 5; ++i){
+		if (PQgetisnull(read_query, row, 9+i)){
+			throw AppError("Не найдены баллы критерия риска.");
 		}
+		txn.rules[i] = ParseUnsigned("Баллы", PQgetvalue(read_query, row, 9+i), 100);
 	}
 	++row;
 	return true;
 }
 
 void TransactionStore::CloseRead(){
-	if (read_query != nullptr){PQclear(read_query); read_query = nullptr;}
+	if (read_query != nullptr){
+		PQclear(read_query);
+		read_query = nullptr;
+	}
 	row = 0;
 }
 
@@ -76,7 +82,9 @@ Transaction TransactionStore::Find(uint64_t id){
 	Transaction txn{};
 	bool found = ReadNext(txn);
 	CloseRead();
-	if (!found){throw AppError("Операция не найдена.");}
+	if (!found){
+		throw AppError("Операция не найдена.");
+	}
 	return txn;
 }
 

@@ -1,1 +1,1 @@
-SELECT api.manage($1,$2);
+SELECT api.manage($1, $2);

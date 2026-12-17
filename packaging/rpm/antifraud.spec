@@ -1,6 +1,6 @@
 Name: antifraud-coursework
 Version: 1.3.9
-Release: 1
+Release: 2
 Summary: Antifraud transaction journal
 License: LicenseRef-Unspecified
 Source0: %{name}-%{version}.tar.gz

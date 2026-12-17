@@ -68,7 +68,11 @@ integration:
 	$$test_compose build app
 	$$test_compose run --rm app
 	$$test_compose exec -T db $(PSQL) -v ON_ERROR_STOP=1 < tests/security.sql
+	before=$$($$test_compose exec -T db $(PSQL) -At -c "SELECT md5(snapshot_data()::text || coalesce((SELECT jsonb_agg(a ORDER BY event_id)::text FROM audit_log a),'[]'));")
 	$$test_compose exec -T db $(PSQL) -f /opt/af/install.sql
+	after=$$($$test_compose exec -T db $(PSQL) -At -c "SELECT md5(snapshot_data()::text || coalesce((SELECT jsonb_agg(a ORDER BY event_id)::text FROM audit_log a),'[]'));")
+	test "$$before" = "$$after"
+	echo "Повторное развёртывание: данные и HMAC не изменились"
 	$$test_compose exec -T db $(PSQL) -v ON_ERROR_STOP=1 < tests/security.sql
 
 full-backup: .client.env

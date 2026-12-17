@@ -21,7 +21,9 @@ HashTable::HashTable(int capacity, Probe method, bool grow) {
 	this->grow = grow;
 }
 
-HashTable::~HashTable() { delete[] cells; }
+HashTable::~HashTable() {
+	delete[] cells;
+}
 
 uint64_t Hash(const string& key, unsigned int base) {
 	uint64_t hash = 0;
@@ -89,7 +91,6 @@ void HashTable::HPUSH(const string& key, long long value,
 	}
 
 	int capacity = keys.size;
-	// Перестраиваем таблицу при заполнении на 70%.
 	long long limit = (7LL * capacity + 9) / 10;
 	if (grow && size + deleted + 1LL >= limit){
 		if (size + 1LL >= limit){
