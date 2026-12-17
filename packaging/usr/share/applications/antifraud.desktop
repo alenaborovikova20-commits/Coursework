@@ -1,0 +1,26 @@
+[Desktop Entry]
+Type=Application
+Name=Antifraud
+Name[ru]=Антифрод
+GenericName=Transaction journal
+GenericName[ru]=Журнал финансовых операций
+Comment=Register and review financial transactions
+Comment[ru]=Регистрация и проверка финансовых операций
+Exec=/opt/antifraud/Antifraud
+Icon=security-high
+Terminal=false
+Categories=Office;Finance;
+Keywords=Antifraud;Transaction;Risk;
+Keywords[ru]=Антифрод;Журнал;Риск;Операции;Antifraud;
+StartupNotify=false
+Actions=Backup;Restore;
+
+[Desktop Action Backup]
+Name=Full backup
+Name[ru]=Создать полную копию базы
+Exec=/opt/antifraud/Antifraud full-backup
+
+[Desktop Action Restore]
+Name=Restore full backup
+Name[ru]=Восстановить полную копию
+Exec=/opt/antifraud/Antifraud full-restore

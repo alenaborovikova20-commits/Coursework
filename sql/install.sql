@@ -25,5 +25,7 @@ SET LOCAL search_path=pg_catalog,public,pg_temp;
 \ir access.sql
 \ir operations.sql
 \ir copies.sql
+DROP FUNCTION IF EXISTS api.json_backup();
+DROP FUNCTION IF EXISTS api.json_restore(jsonb,text);
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA api TO af_client;
 COMMIT;

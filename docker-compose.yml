@@ -14,6 +14,7 @@ services:
       timeout: 3s
       retries: 30
   app:
+    hostname: antifraud
     build: .
     depends_on:
       db:
@@ -28,8 +29,10 @@ services:
       DISPLAY: ${DISPLAY:-:0}
       XAUTHORITY: /tmp/xauthority
       QT_X11_NO_MITSHM: "1"
+      TZ: ":/etc/localtime"
     volumes:
       - /tmp/.X11-unix:/tmp/.X11-unix:ro
+      - /etc/localtime:/etc/localtime:ro
       - ./exports:/exports
       - ${HOST_XAUTHORITY:?Set HOST_XAUTHORITY in .env}:/tmp/xauthority:ro
 volumes:

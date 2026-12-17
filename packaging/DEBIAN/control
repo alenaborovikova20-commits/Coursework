@@ -1,0 +1,11 @@
+Package: antifraud-coursework
+Version: 1.3.9-1
+Architecture: amd64
+Section: utils
+Priority: optional
+Maintainer: Antifraud Coursework <antifraud@localhost.invalid>
+Depends: docker-ce | docker.io, docker-compose-plugin (>= 2.20) | docker-compose-v2 (>= 2.20) | docker-compose (>= 2.20), bash, coreutils, util-linux, openssl, gnupg, zenity, xauth, sed
+Recommends: docker-buildx-plugin | docker-buildx
+Description: Antifraud financial transaction journal with Docker Compose
+ Runs a compiled Qt client and PostgreSQL 16 in separate containers.
+ Supports encrypted backups. Source files are not included.

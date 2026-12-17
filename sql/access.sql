@@ -1,30 +1,63 @@
-CREATE TABLE IF NOT EXISTS public.secret(id boolean PRIMARY KEY CHECK(id), k bytea NOT NULL);
-INSERT INTO secret VALUES(true,gen_random_bytes(32)) ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS public.secret(id boolean PRIMARY KEY CHECK(id), k bytea NOT NULL CHECK(octet_length(k)=32));
+-- Ключ создаётся только для нового пустого экземпляра.
+DO $$ BEGIN
+ IF NOT EXISTS(SELECT FROM secret WHERE id) THEN
+  IF EXISTS(SELECT FROM users) OR EXISTS(SELECT FROM transactions) OR EXISTS(SELECT FROM audit_log)
+   OR EXISTS(SELECT FROM transaction_history) OR EXISTS(SELECT FROM reviews) THEN
+   RAISE EXCEPTION 'Секретный ключ HMAC отсутствует';
+  END IF;
+  INSERT INTO secret VALUES(true,gen_random_bytes(32));
+ END IF;
+END $$;
 CREATE TABLE IF NOT EXISTS public.sessions(pid int PRIMARY KEY, started timestamptz, uid bigint, seen timestamptz);
 DELETE FROM sessions WHERE NOT EXISTS (SELECT FROM pg_stat_activity a WHERE a.pid=sessions.pid AND a.backend_start=sessions.started);
-ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS mac bytea;
 
+CREATE OR REPLACE FUNCTION public.require_key() RETURNS bytea
+LANGUAGE plpgsql STABLE SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE key_data bytea;
+BEGIN
+ SELECT k INTO key_data FROM secret WHERE id;
+ IF octet_length(key_data) IS DISTINCT FROM 32 THEN RAISE EXCEPTION 'Секретный ключ HMAC отсутствует или повреждён'; END IF;
+ RETURN key_data;
+END $$;
+SELECT octet_length(require_key());
 CREATE OR REPLACE FUNCTION public.sign_data(kind text, doc jsonb) RETURNS bytea
-LANGUAGE sql STABLE AS $$
- SELECT hmac(convert_to(kind||doc::text,'UTF8'),k,'sha256') FROM secret
+LANGUAGE sql STABLE SET search_path=pg_catalog,public,pg_temp AS $$
+ SELECT hmac(convert_to(kind||doc::text,'UTF8'),require_key(),'sha256')
 $$;
 CREATE OR REPLACE FUNCTION public.audit_mac(a audit_log) RETURNS bytea
 LANGUAGE sql STABLE AS $$
  SELECT sign_data('audit',jsonb_build_array(a.event_id,a.user_id,a.login,a.event,extract(epoch FROM a.occurred)))
 $$;
-UPDATE audit_log a SET mac=audit_mac(a) WHERE mac IS NULL;
+DROP TRIGGER IF EXISTS immutable ON audit_log;
+DROP TRIGGER IF EXISTS immutable_truncate ON audit_log;
+-- Только первичное добавление столбца допускает вычисление подписей старых строк.
+DO $$ BEGIN
+ IF NOT EXISTS(SELECT FROM pg_attribute WHERE attrelid='public.audit_log'::regclass AND attname='mac' AND NOT attisdropped) THEN
+  ALTER TABLE audit_log ADD COLUMN mac bytea;
+  UPDATE audit_log a SET mac=audit_mac(a);
+ END IF;
+END $$;
 ALTER TABLE audit_log ALTER COLUMN mac SET NOT NULL;
 CREATE OR REPLACE FUNCTION public.stamp() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
- IF TG_OP <> 'INSERT' THEN RAISE EXCEPTION 'Аудит доступен только для добавления'; END IF;
- NEW.mac=audit_mac(NEW);
- RETURN NEW;
+ RAISE EXCEPTION 'Аудит доступен только для добавления';
 END $$;
-DROP TRIGGER IF EXISTS immutable ON audit_log;
-CREATE TRIGGER immutable BEFORE INSERT OR DELETE OR UPDATE ON audit_log FOR EACH ROW EXECUTE FUNCTION stamp();
-CREATE OR REPLACE FUNCTION public.note(who text, msg text) RETURNS void LANGUAGE sql AS $$
- INSERT INTO audit_log(user_id,login,event) VALUES((SELECT user_id FROM users WHERE login=who),who,msg)
-$$;
+CREATE TRIGGER immutable BEFORE DELETE OR UPDATE ON audit_log FOR EACH ROW EXECUTE FUNCTION stamp();
+CREATE TRIGGER immutable_truncate BEFORE TRUNCATE ON audit_log FOR EACH STATEMENT EXECUTE FUNCTION stamp();
+CREATE OR REPLACE FUNCTION public.note(who text, msg text) RETURNS void
+LANGUAGE plpgsql SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE item audit_log;
+BEGIN
+ item.event_id=nextval(pg_get_serial_sequence('public.audit_log','event_id')::regclass);
+ item.user_id=(SELECT user_id FROM users WHERE login=who);
+ item.login=who;
+ item.event=msg;
+ item.occurred=now();
+ item.mac=audit_mac(item);
+ INSERT INTO audit_log(event_id,user_id,login,event,occurred,mac) OVERRIDING SYSTEM VALUE
+ VALUES(item.event_id,item.user_id,item.login,item.event,item.occurred,item.mac);
+END $$;
 
 -- Учитываем неудачу даже при откате транзакции клиента.
 CREATE OR REPLACE FUNCTION public.check_login(n text, proof bytea, nonce bytea) RETURNS bigint LANGUAGE plpgsql
@@ -51,10 +84,10 @@ CREATE OR REPLACE FUNCTION api.salt(n text) RETURNS text LANGUAGE plpgsql SECURI
 SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE challenge bytea=gen_random_bytes(32);
 BEGIN
- IF n !~ '^[A-Za-z0-9_-]{3,23}$' THEN RAISE EXCEPTION 'Недопустимый логин'; END IF;
+ IF n IS NULL OR n !~ '^[A-Za-z0-9_-]{3,23}$' THEN RAISE EXCEPTION 'Недопустимый логин'; END IF;
  DELETE FROM challenges WHERE pid=pg_backend_pid() OR deadline<clock_timestamp();
  INSERT INTO challenges VALUES(pg_backend_pid(),n,challenge,clock_timestamp()+interval '60 seconds');
- RETURN encode(coalesce((SELECT salt FROM users WHERE login=n),gen_random_bytes(16))||challenge,'hex');
+ RETURN encode(coalesce((SELECT salt FROM users WHERE login=n),substring(sign_data('login-salt',to_jsonb(n)) FOR 16))||challenge,'hex');
 END $$;
 CREATE OR REPLACE FUNCTION api.signin(n text, proof bytea) RETURNS int LANGUAGE plpgsql SECURITY DEFINER
 SET search_path=pg_catalog,public,pg_temp AS $$
@@ -102,7 +135,7 @@ BEGIN
  IF r=-1 AND NOT EXISTS(SELECT FROM users) THEN a=n; ELSE a=actor(0); END IF;
  IF n !~ '^[A-Za-z0-9_-]{3,23}$' OR r NOT BETWEEN -1 AND 2 THEN RAISE EXCEPTION 'Недопустимый логин или роль'; END IF;
  INSERT INTO users(login,salt,password_hash,role,bootstrap) VALUES(n,s,h,greatest(r,0),r=-1);
- PERFORM note(a,'Создан пользователь '||n||', роль '||greatest(r,0));
+ PERFORM note(a,'Создан пользователь '||n||', роль '||(ARRAY['Администратор','Оператор','Аналитик'])[greatest(r,0)+1]);
 END $$;
 CREATE OR REPLACE FUNCTION api.people() RETURNS TABLE(n text,r text,b text) LANGUAGE plpgsql SECURITY DEFINER
 SET search_path=pg_catalog,public,pg_temp AS $$
@@ -116,11 +149,18 @@ SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE a text=actor(0); b boolean;
 BEGIN
  IF n=a THEN RAISE EXCEPTION 'Нельзя изменить свою учётную запись'; END IF;
- UPDATE users SET blocked=CASE WHEN r=-1 THEN NOT blocked ELSE blocked END,
- role=CASE WHEN r=-1 THEN role ELSE r END WHERE login=n RETURNING blocked INTO STRICT b;
+ IF r IS NULL OR r NOT IN (-2,-1,0,1,2) THEN RAISE EXCEPTION 'Неизвестное действие'; END IF;
+ -- Повторное подтверждение не должно менять состояние на противоположное.
+ UPDATE users SET blocked=CASE WHEN r<0 THEN r=-1 ELSE blocked END,
+ role=CASE WHEN r<0 THEN role ELSE r END
+ WHERE login=n AND (r>=0 OR blocked<>(r=-1)) RETURNING blocked INTO b;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Состояние учётной записи изменилось. Откройте список заново.'; END IF;
  DELETE FROM sessions WHERE uid=(SELECT user_id FROM users WHERE login=n);
- PERFORM note(a,n||CASE WHEN r<>-1 THEN ' назначена роль '||r WHEN b THEN ' заблокирован' ELSE ' разблокирован' END);
+ PERFORM note(a,n||CASE WHEN r>=0 THEN ' назначена роль '||(ARRAY['Администратор','Оператор','Аналитик'])[r+1] WHEN b THEN ' заблокирован' ELSE ' разблокирован' END);
 END $$;
 CREATE OR REPLACE FUNCTION api.events() RETURNS TABLE(t timestamptz,n text,e text) LANGUAGE plpgsql SECURITY DEFINER
 SET search_path=pg_catalog,public,pg_temp AS $$
-BEGIN PERFORM actor(0); RETURN QUERY SELECT occurred,login,event FROM audit_log ORDER BY event_id DESC; END $$;
+BEGIN PERFORM actor(0); RETURN QUERY SELECT occurred,login,
+ CASE WHEN event ~ ' роль [012]$' THEN left(event,-1)||(ARRAY['Администратор','Оператор','Аналитик'])[right(event,1)::int+1]
+ ELSE regexp_replace(event,' #[0-9]+','','g') END
+ FROM audit_log ORDER BY event_id DESC; END $$;

@@ -2,10 +2,28 @@
 #include "common/Exceptions.h"
 #include <QApplication>
 #include <QFont>
+#include <QTranslator>
+#include <QLibraryInfo>
+#include <QDialog>
+#include <QEvent>
+
 #include <QMessageBox>
+#include <iostream>
+#include <cstring>
+#include "Schema.h"
 
 int main(int argc, char** argv){
+	if (argc == 2 && strcmp(argv[1], "--schema") == 0){
+		cout << schema_sql;
+		return cout ? 0 : 1;
+	}
+	QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
 	QApplication app(argc, argv);
+	QTranslator russian;
+	if (russian.load("qtbase_ru", QApplication::applicationDirPath()) ||
+		russian.load("qtbase_ru", QLibraryInfo::path(QLibraryInfo::TranslationsPath))){
+		app.installTranslator(&russian);
+	}
 	app.setStyle("Fusion");
 	app.setFont(QFont("DejaVu Sans", 10));
 	app.setStyleSheet(R"(
@@ -33,6 +51,7 @@ int main(int argc, char** argv){
 		QLineEdit, QComboBox, QTextEdit {background: white; padding: 7px 9px;
 			border: 1px solid #a9a19b; border-radius: 5px; selection-background-color: #324a60; selection-color: white;}
 		QLineEdit, QComboBox {min-height: 20px;}
+		QComboBox QLineEdit {border: none; padding: 0;}
 		QLineEdit:focus, QComboBox:focus, QTextEdit:focus {border: 1px solid #7a6453;}
 		QComboBox QAbstractItemView {background: white; selection-background-color: #d5c8bb; selection-color: #24394b;}
 		QTableWidget {background: white; alternate-background-color: #f5f3ee; border: 1px solid #a9a19b;

@@ -16,7 +16,9 @@ uint64_t ParseUnsigned(const string& field, const string& text, uint64_t max_val
 	for (char ch : text){
 		if (ch < '0' || ch > '9'){throw InvalidInput(field, "Допустимы только цифры.");}
 		unsigned int digit = ch - '0';
-		if (result > max_value / 10 || (result == max_value / 10 && digit > max_value % 10)){throw InvalidInput(field, "Число превышает " + to_string(max_value) + ".");}
+		if (result > max_value / 10 || (result == max_value / 10 && digit > max_value % 10)){
+			throw InvalidInput(field, "Число превышает " + to_string(max_value) + ".");
+		}
 		result = result * 10 + digit;
 	}
 	return result;
@@ -25,7 +27,8 @@ uint64_t ParseUnsigned(const string& field, const string& text, uint64_t max_val
 uint64_t ParseId(const string& field, const string& text){
 	uint64_t id = ParseUnsigned(field, text, numeric_limits<int64_t>::max());
 	if (id == 0){
-		throw InvalidInput(field, "ID должен быть больше нуля.");}
+		throw InvalidInput(field, "Номер счёта должен быть больше нуля.");
+	}
 	return id;
 }
 
@@ -61,7 +64,7 @@ int64_t ParseMoney(const string& text){
 
 Transaction MakeTransaction(const string& account_id, const string& amount, int txn_type){
 	Transaction txn{};
-	txn.account_id = ParseId("ID счёта", account_id);
+	txn.account_id = ParseId("Номер счёта", account_id);
 	txn.amount = ParseMoney(amount);
 	txn.timestamp = time(nullptr);
 	if (txn.timestamp < 1 || txn.timestamp > max_timestamp){
@@ -82,9 +85,9 @@ string FormatMoney(int64_t amount){
 
 string FormatTime(int64_t timestamp){
 	time_t value = timestamp;
-	const tm* utc = gmtime(&value);
+	tm local{};
 	char buffer[32]{};
-	if (utc == nullptr || strftime(buffer, sizeof(buffer), "%Y-%m-%d %H:%M:%S", utc) == 0){
+	if (localtime_r(&value, &local) == nullptr || strftime(buffer, sizeof(buffer), "%Y-%m-%d %H:%M:%S", &local) == 0){
 		return to_string(timestamp);
 	}
 	return buffer;

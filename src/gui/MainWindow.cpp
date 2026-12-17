@@ -3,6 +3,8 @@
 #include "common/Exceptions.h"
 #include "record/RecordUtils.h"
 #include <QFrame>
+#include <QAction>
+#include <QGridLayout>
 #include <QDateTime>
 #include <QHeaderView>
 #include <QMessageBox>
@@ -17,6 +19,7 @@
 #include <QTableWidget>
 #include <QPushButton>
 #include <QInputDialog>
+#include <QDialogButtonBox>
 #include <QTimer>
 #include <QApplication>
 #include <QFile>
@@ -64,7 +67,7 @@ bool SignIn(const Database& db, QWidget* parent, string& session_login, int& rol
 		dialog.setWindowTitle(setup ? "Создание учётной записи" : "Вход в систему");
 		QFormLayout form(&dialog);
 		SetupForm(form, dialog);
-		QLineEdit name, password,  repeat;
+		QLineEdit name, password, repeat;
 		name.setText(Text(session_login));
 		password.setEchoMode(QLineEdit::Password);
 		repeat.setEchoMode(QLineEdit::Password);
@@ -136,11 +139,29 @@ MainWindow::MainWindow(const Database& db, const string& login, int role) : stor
 		Button(tools, "Аудит", &MainWindow::Events);
 		Button(tools, "Проверить целостность", &MainWindow::Verify);
 		layout->addWidget(Heading("Управление данными"));
-		Button(layout, "Журнал и архивирование", &MainWindow::View);
-		Button(layout, "Вернуть из архива", &MainWindow::Archive);
-		Button(layout, "Экспорт JSON", &MainWindow::Export);
-		Button(layout, "Создать копию", &MainWindow::Backup);
-		Button(layout, "Восстановить из копии", &MainWindow::Restore);
+		const QStringList names = {"Журнал и архивирование", "Вернуть из архива", "Экспорт журнала (JSON)",
+			"Создать резервную копию (JSON)", "Восстановить из копии"};
+		void (MainWindow::*actions[])() = {&MainWindow::View, &MainWindow::Archive, &MainWindow::Export,
+			&MainWindow::Backup, &MainWindow::Restore};
+		QDialog* data = new QDialog(this);
+		data->setWindowTitle("Управление данными");
+		data->setMinimumWidth(540);
+		QGridLayout* grid = new QGridLayout(data);
+		grid->setContentsMargins(20, 20, 20, 20);
+		grid->setSpacing(12);
+		grid->addWidget(Heading(data->windowTitle()), 0, 0, 1, 2);
+		for (int i = 0; i < names.size(); ++i){
+			Button(layout, names.at(i), actions[i]);
+			QPushButton* button = new QPushButton(names.at(i));
+			grid->addWidget(button, 1 + i / 2, i % 2);
+			connect(button, &QPushButton::clicked, data, &QDialog::hide);
+			connect(button, &QPushButton::clicked, this, actions[i]);
+		}
+		QAction* open = new QAction("Управление данными", this);
+		open->setShortcut(QKeySequence("Ctrl+D"));
+		panel->addAction(open);
+		panel->setContextMenuPolicy(Qt::ActionsContextMenu);
+		connect(open, &QAction::triggered, data, &QDialog::show);
 	}else if (role == Operator){
 		Button(tools, "Зарегистрировать операцию", &MainWindow::Add)->setObjectName("mainAction");
 		Button(tools, "Открыть журнал", &MainWindow::View);
@@ -192,7 +213,7 @@ MainWindow::MainWindow(const Database& db, const string& login, int role) : stor
 	journal_title = Heading(journal->windowTitle());
 	list->addWidget(journal_title);
 	table = new QTableWidget(0, 7, journal);
-	const char* names[] = {"Сумма, руб.", "Время UTC", "Тип", "Статус проверки", "Баллы риска", "Счёт", "За 10 мин"};
+	const char* names[] = {"Сумма, руб.", "Местное время", "Тип", "Статус проверки", "Баллы риска", "Счёт", "За 10 мин"};
 	for (int i = 0; i < 7; ++i){table->setHorizontalHeaderItem(i, new QTableWidgetItem(names[i]));}
 	SetupTable(*table);
 	list->addWidget(table);
@@ -398,7 +419,7 @@ void MainWindow::Analyze(){
 		SetupForm(layout, dialog);
 		layout.addRow("Счёт", new QLabel(Text(to_string(txn.account_id))));
 		layout.addRow("Сумма", new QLabel(Text(FormatMoney(txn.amount)) + " руб."));
-		layout.addRow("Время UTC", new QLabel(Text(FormatTime(txn.timestamp))));
+		layout.addRow("Местное время", new QLabel(Text(FormatTime(txn.timestamp))));
 		layout.addRow("Статус", new QLabel(Text(txn.state)));
 		QString details;
 		for (int i = 0; i < 5; ++i){
@@ -446,10 +467,26 @@ void SaveFile(const QString& path, const QByteArray& data){
 	if (file.write(data) != data.size() || !file.commit()){throw AppError("Не удалось сохранить файл.");}
 }
 
+static QString SaveDialog(QWidget* parent, const QString& title, const QString& name){
+	QFileDialog dialog(parent, title, "/exports");
+	dialog.setOption(QFileDialog::DontUseNativeDialog);
+	dialog.setAcceptMode(QFileDialog::AcceptSave);
+	dialog.setFileMode(QFileDialog::AnyFile);
+	dialog.setDefaultSuffix("json");
+	dialog.setNameFilter("JSON (*.json)");
+	dialog.selectFile(name);
+	while (dialog.exec() == QDialog::Accepted){
+		QString path = dialog.selectedFiles().value(0);
+		if (path.endsWith(".json", Qt::CaseInsensitive)){return path;}
+		QMessageBox::warning(parent, title, "Укажите расширение .json");
+	}
+	return "";
+}
+
 void MainWindow::Export(){
 	try{
 		Require(Admin);
-		QString path = QFileDialog::getSaveFileName(this, "Экспорт журнала", "/exports/journal.json", "JSON (*.json)");
+		QString path = SaveDialog(this, "Экспорт журнала", "journal.json");
 		if (path.isEmpty()){return;}
 		Require(Admin);
 		SaveFile(path, QByteArray::fromStdString(store.Export()));
@@ -500,12 +537,13 @@ void MainWindow::Events(){
 		layout.setContentsMargins(18, 18, 18, 18);
 		layout.addWidget(Heading(dialog.windowTitle()));
 		QTableWidget events(0, 3); layout.addWidget(&events);
-		events.setHorizontalHeaderLabels({"Время", "Логин", "Событие"});
+		events.setHorizontalHeaderLabels({"Местное время", "Логин", "Событие"});
 		SetupTable(events);
 		PGresult* result = store.db.Execute("auth/events.sql");
 		for (int i = 0; i < PQntuples(result); ++i){
 			events.insertRow(i);
-			for (int j = 0; j < 3; ++j){events.setItem(i,j,new QTableWidgetItem(Text(PQgetvalue(result,i,j))));}
+			events.setItem(i,0,new QTableWidgetItem(Text(FormatTime(stoll(PQgetvalue(result,i,0))))));
+			for (int j = 1; j < 3; ++j){events.setItem(i,j,new QTableWidgetItem(Text(PQgetvalue(result,i,j))));}
 		}
 		PQclear(result);
 		dialog.exec();
@@ -518,7 +556,7 @@ void MainWindow::Verify(){
 		PGresult* result = store.db.Execute("auth/check.sql");
 		QString count = Text(PQgetvalue(result, 0, 0));
 		PQclear(result);
-		QMessageBox::information(this, "Целостность операций и аудита", "Записей с неверным HMAC - " + count);
+		QMessageBox::information(this, "Целостность операций, истории, решений и аудита", "Записей с неверным HMAC - " + count);
 	}catch (const AppError& e){QMessageBox::warning(this, "Проверка", Text(e.what()));}
 }
 
@@ -528,34 +566,49 @@ string MainWindow::SaveCopy(const QString& path, const QByteArray& password){
 	QByteArray data(PQgetvalue(result, 0, 0));
 	string mac = PQgetvalue(result, 0, 1);
 	PQclear(result);
-	SaveFile(path, BackupCrypto(data, password, true));
+	SaveFile(path, EncryptedJsonCopy(data, password));
 	return mac;
 }
 
 void MainWindow::Backup(){
 	try{
 		Require(Admin);
-		QString path = QFileDialog::getSaveFileName(this, "Операции и история", "/exports/database.afb", "Копия (*.afb)");
+		QString path = SaveDialog(this, "Резервная копия JSON", "backup.json");
 		if (path.isEmpty()){return;}
 		QByteArray password = QInputDialog::getText(this, "Шифрование", "Пароль копии (12-128 байт)", QLineEdit::Password).toUtf8();
 		if (password.isEmpty()){return;}
+		if (password.size() < 12 || password.size() > 128){throw AppError("Пароль копии должен занимать от 12 до 128 байт.");}
+		bool ok = false;
+		QByteArray repeat = QInputDialog::getText(this, "Шифрование", "Повторите пароль копии", QLineEdit::Password, "", &ok).toUtf8();
+		if (!ok){return;}
+		if (password != repeat){throw AppError("Пароли не совпадают.");}
 		SaveCopy(path, password);
-		QMessageBox::information(this, "Копирование", "Копия сохранена.");
+		QMessageBox::information(this, "Копирование", "Зашифрованная JSON-копия сохранена.");
 	}catch (const AppError& e){QMessageBox::warning(this, "Копирование", Text(e.what()));}
 }
 
 void MainWindow::Restore(){
 	try{
 		Require(Admin);
-		QString path = QFileDialog::getOpenFileName(this, "Восстановление", "/exports", "Копия (*.afb)");
+		QString path = QFileDialog::getOpenFileName(this, "Восстановление", "/exports", "Резервные копии JSON (*.json)");
 		if (path.isEmpty()){return;}
-		QByteArray password = QInputDialog::getText(this, "Восстановление", "Пароль копии", QLineEdit::Password).toUtf8();
-		if (password.isEmpty()){return;}
+		if (!path.endsWith(".json", Qt::CaseInsensitive)){throw AppError("Выберите резервную копию JSON.");}
 		QFile file(path);
 		if (!file.open(QIODevice::ReadOnly) || file.size() > copy_limit){throw AppError("Не удалось прочитать копию.");}
-		QByteArray data = BackupCrypto(file.readAll(), password, false);
-		if (QMessageBox::question(this, "Восстановление", "Заменить операции и историю? Пользователи и аудит сохранятся. Страховочная копия получит тот же пароль.") != QMessageBox::Yes){return;}
-		QString safe = "/exports/before-" + QDateTime::currentDateTimeUtc().toString("yyyyMMdd-HHmmss-zzz") + ".afb";
+		QByteArray data = file.readAll();
+		file.close();
+		if (data.isEmpty()){throw AppError("Файл копии повреждён.");}
+		QJsonDocument parsed = QJsonDocument::fromJson(data);
+		if (!parsed.isObject() || parsed.object().value("format").toString() != "antifraud-encrypted-1"
+			|| !parsed.object().value("payload").isString()){
+			throw AppError("Нужна зашифрованная резервная копия JSON.");
+		}
+		QByteArray password = QInputDialog::getText(this, "Восстановление", "Пароль резервной копии", QLineEdit::Password).toUtf8();
+		if (password.isEmpty()){return;}
+		if (password.size() < 12 || password.size() > 128){throw AppError("Пароль копии должен занимать от 12 до 128 байт.");}
+		data = DecryptJsonCopy(parsed.object(), password);
+		if (QMessageBox::question(this, "Восстановление", "Заменить операции и историю? Пользователи и аудит сохранятся. Введённый пароль защитит страховочную копию.", QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes){return;}
+		QString safe = "/exports/before-" + QDateTime::currentDateTimeUtc().toString("yyyyMMdd-HHmmss-zzz") + ".json";
 		string mac = SaveCopy(safe, password);
 		const char* values[] = {data.constData(), mac.c_str()};
 		PQclear(store.db.Execute("transactions/restore.sql", 2, values));
@@ -612,7 +665,8 @@ void MainWindow::HistoryView(){
 		layout.addWidget(&text);
 		QString lines;
 		for (int i = 0; i < PQntuples(r); ++i){
-			for (int j = 0; j < 4; ++j){lines += Text(PQgetvalue(r,i,j)) + "\n";}
+			lines += Text(FormatTime(stoll(PQgetvalue(r,i,0)))) + "\n";
+			for (int j = 1; j < 4; ++j){lines += Text(PQgetvalue(r,i,j)) + "\n";}
 			lines += "\n";
 		}
 		text.setPlainText(lines);
@@ -625,22 +679,36 @@ void MainWindow::BlockUser(){
 	try{
 		Require(Admin);
 		PGresult* r = store.db.Execute("auth/list.sql");
-		QStringList names, labels;
+		QStringList names, labels, states;
 		for (int i = 0; i < PQntuples(r); ++i){
 			string name = PQgetvalue(r,i,0);
 			if (name == login){continue;}
-			names << Text(name);
+			names << QString::fromStdString(name);
+			states << Text(PQgetvalue(r,i,2));
 			labels << Text(name) + " | " + Text(PQgetvalue(r,i,1)) + " | блокировка: " + Text(PQgetvalue(r,i,2));
 		}
 		PQclear(r);
 		if (names.isEmpty()){QMessageBox::information(this, "Пользователи", "Нет других пользователей."); return;}
-		QString choice = QInputDialog::getItem(this, "Пользователи", "Учётная запись", labels, 0, false);
-		if (choice.isEmpty()){return;}
-		QStringList actions = {"Изменить блокировку", "Назначить администратором", "Назначить оператором", "Назначить аналитиком"};
-		QString action = QInputDialog::getItem(this, "Пользователи", "Действие", actions, 0, false);
-		if (action.isEmpty()){return;}
+		bool ok = false;
+		QString choice = QInputDialog::getItem(this, "Пользователи", "Учётная запись", labels, 0, false, &ok);
+		int index = labels.indexOf(choice);
+		if (!ok || index < 0){return;}
+
+		bool blocked = states.at(index) == "да";
+		QStringList actions = {blocked ? "Разблокировать" : "Заблокировать",
+			"Назначить администратором", "Назначить оператором", "Назначить аналитиком"};
+		QString action = QInputDialog::getItem(this, "Пользователи", "Действие", actions, 0, false, &ok);
+		int selected = actions.indexOf(action);
+		if (!ok || selected < 0){return;}
+
+		QString question = selected == 0 ? action + " пользователя «" + names.at(index) + "»?"
+			: "Пользователь «" + names.at(index) + "». " + action + "?";
+		if (QMessageBox::question(this, "Подтверждение", question,
+			QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes){return;}
+
 		Require(Admin);
-		string name = names.at(labels.indexOf(choice)).toStdString(), role_id = to_string(actions.indexOf(action)-1);
+		string name = names.at(index).toStdString();
+		string role_id = selected == 0 ? (blocked ? "-2" : "-1") : to_string(selected - 1);
 		const char* values[] = {name.c_str(), role_id.c_str()};
 		PQclear(store.db.Execute("auth/block.sql", 2, values));
 	}catch (const AppError& e){QMessageBox::warning(this, "Пользователи", Text(e.what()));}
@@ -650,18 +718,30 @@ void MainWindow::Archive(){
 	try{
 		Require(Admin);
 		PGresult* r = store.db.Execute("transactions/archive.sql");
-		QStringList ids, labels, versions;
+		QDialog dialog(this);
+		dialog.setWindowTitle("Архив");
+		QVBoxLayout layout(&dialog);
+		layout.addWidget(new QLabel("Восстановить запись"));
+		QComboBox records;
+		layout.addWidget(&records);
+		QStringList ids, versions;
 		for (int i = 0; i < PQntuples(r); ++i){
 			ids << Text(PQgetvalue(r,i,0));
 			versions << Text(PQgetvalue(r,i,3));
-			labels << QString("#%1 - Счёт %2 - %3 руб.").arg(ids.last(), Text(PQgetvalue(r,i,1)), Text(FormatMoney(stoll(PQgetvalue(r,i,2)))));
+			records.addItem(QString("Счёт %1 - %2 руб. - %3 - %4")
+				.arg(Text(PQgetvalue(r,i,1)), Text(FormatMoney(stoll(PQgetvalue(r,i,2)))),
+				     Text(TypeName(stoi(PQgetvalue(r,i,5)))), Text(FormatTime(stoll(PQgetvalue(r,i,4))))));
 		}
 		PQclear(r);
 		if (ids.isEmpty()){QMessageBox::information(this, "Архив", "Архив пуст"); return;}
-		QString choice = QInputDialog::getItem(this, "Архив", "Восстановить запись", labels, 0, false);
-		if (choice.isEmpty()){return;}
+		QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+		layout.addWidget(&buttons);
+		connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+		connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+		if (dialog.exec() != QDialog::Accepted){return;}
 		Require(Admin);
-		int i = labels.indexOf(choice);
+		int i = records.currentIndex();
+		if (i < 0){return;}
 		string id = ids.at(i).toStdString(), version = versions.at(i).toStdString();
 		const char* values[] = {id.c_str(), version.c_str()};
 		PQclear(store.db.Execute("transactions/unarchive.sql", 2, values));

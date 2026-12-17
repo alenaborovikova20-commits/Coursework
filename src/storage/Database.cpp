@@ -1,19 +1,12 @@
 #include "storage/Database.h"
 #include "common/Exceptions.h"
-#include <fstream>
-#include <cstdlib>
+#include "Queries.h"
 
 string ReadSql(const string& path){
-	const char* directory = getenv("SQL_DIR");
-	string root = directory == nullptr ? "sql" : directory;
-	ifstream file(root + "/" + path);
-	if (!file){throw AppError("Не удалось открыть файл запроса: " + path);}
-	string query, line;
-	while (getline(file, line)){
-		query += line + "\n";
+	for (const SqlQuery& query : queries){
+		if (path == query.path){return query.text;}
 	}
-	if (file.bad() || query.empty()){throw AppError("Не удалось прочитать запрос: " + path);}
-	return query;
+	throw AppError("Не найден запрос: " + path);
 }
 
 Database::Database(){

@@ -53,7 +53,9 @@ test:
 	mkdir -p build
 	$(CXX) $(CXXFLAGS) -Isrc tests/history.cpp src/structures/*.cpp -o build/history-test
 	./build/history-test
-	echo "Тесты структур данных пройдены"
+	$(CXX) $(CXXFLAGS) -Isrc tests/time.cpp src/record/RecordUtils.cpp -o build/time-test
+	./build/time-test
+	echo "Тесты структур данных и времени пройдены"
 
 integration:
 	@export TEST_DB_PASSWORD=$$(openssl rand -hex 32)
@@ -65,6 +67,9 @@ integration:
 	$$test_compose exec -T db $(PSQL) -f /opt/af/install.sql
 	$$test_compose build app
 	$$test_compose run --rm app
+	$$test_compose exec -T db $(PSQL) -v ON_ERROR_STOP=1 < tests/security.sql
+	$$test_compose exec -T db $(PSQL) -f /opt/af/install.sql
+	$$test_compose exec -T db $(PSQL) -v ON_ERROR_STOP=1 < tests/security.sql
 
 full-backup: .client.env
 	@umask 077
@@ -94,3 +99,24 @@ full-restore: .client.env
 
 clean:
 	rm -rf build
+
+.PHONY: package-deb package-arch package-rpm
+
+package-deb:
+	bash packaging/build.sh
+
+package-arch:
+	bash packaging/build-arch.sh
+
+package-rpm:
+	bash packaging/build-rpm.sh
+
+.PHONY: release-client release
+
+release-client:
+	bash packaging/prepare-release.sh
+
+release: release-client
+	bash packaging/build.sh
+	bash packaging/build-arch.sh
+	bash packaging/build-rpm.sh

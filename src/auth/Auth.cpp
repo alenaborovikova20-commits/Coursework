@@ -67,9 +67,9 @@ int Login(const Database& db, const string& login, const string& password){
 	if (!ok){throw AuthError();}
 	string proof = Hex(answer, 32);
 	OPENSSL_cleanse(answer, 32);
-	const char* values[] ={login.c_str(), proof.c_str()};
+	const char* values[] = {login.c_str(), proof.c_str()};
 	result = db.Execute("auth/verify.sql", 2, values);
-	
+
 	OPENSSL_cleanse(proof.data(), proof.size());
 	int role = PQgetisnull(result, 0, 0) ? -1 : atoi(PQgetvalue(result, 0, 0));
 	PQclear(result);

@@ -5,5 +5,8 @@ build/
 
 .client.env
 exports/
-*.afb
 *.gpg
+
+*.deb
+*.rpm
+*.pkg.tar.zst
